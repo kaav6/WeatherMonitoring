@@ -1,0 +1,229 @@
+version: '3.8'
+
+services:
+  postgres:
+    image: postgres:15-alpine
+    environment:
+      POSTGRES_DB: weatherdb
+      POSTGRES_USER: weatheruser
+      POSTGRES_PASSWORD_FILE: /run/secrets/db_password
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    configs:
+      - source: db_init
+        target: /docker-entrypoint-initdb.d/init.sql
+    networks:
+      - monitornet
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U weatheruser -d weatherdb"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+    deploy:
+      replicas: 1
+      placement:
+        constraints:
+          - node.role == manager
+      restart_policy:
+        condition: on-failure
+        delay: 5s
+        max_attempts: 5
+        window: 60s
+      resources:
+        limits:
+          memory: 512M
+        reservations:
+          memory: 256M
+
+  collector:
+    image: ${DOCKERHUB_USERNAME:-localhost:5000}/weather-collector:latest
+    environment:
+      DB_HOST: postgres
+      DB_PORT: "5432"
+      DB_NAME: weatherdb
+      DB_USER: weatheruser
+      DB_PASS_FILE: /run/secrets/db_password
+      COLLECT_INTERVAL: "60"
+    secrets:
+      - db_password
+    networks:
+      - monitornet
+    deploy:
+      replicas: 1
+      restart_policy:
+        condition: on-failure
+        delay: 10s
+        max_attempts: 5
+        window: 60s
+      update_config:
+        parallelism: 1
+        delay: 10s
+        order: stop-first
+      rollback_config:
+        parallelism: 1
+        delay: 10s
+      resources:
+        limits:
+          memory: 256M
+        reservations:
+          memory: 128M
+
+  api:
+    image: ${DOCKERHUB_USERNAME:-localhost:5000}/weather-api:latest
+    environment:
+      DB_HOST: postgres
+      DB_PORT: "5432"
+      DB_NAME: weatherdb
+      DB_USER: weatheruser
+      DB_PASS_FILE: /run/secrets/db_password
+    secrets:
+      - db_password
+    networks:
+      - monitornet
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:5000/api/current || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+    deploy:
+      replicas: 2
+      restart_policy:
+        condition: on-failure
+        delay: 5s
+        max_attempts: 5
+        window: 60s
+      update_config:
+        parallelism: 1
+        delay: 15s
+        order: start-first
+        failure_action: rollback
+      rollback_config:
+        parallelism: 1
+        delay: 10s
+      resources:
+        limits:
+          memory: 256M
+        reservations:
+          memory: 128M
+
+  frontend:
+    image: ${DOCKERHUB_USERNAME:-localhost:5000}/weather-frontend:latest
+    networks:
+      - monitornet
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:80/ || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+    deploy:
+      replicas: 2
+      restart_policy:
+        condition: on-failure
+        delay: 5s
+        max_attempts: 5
+        window: 60s
+      update_config:
+        parallelism: 1
+        delay: 10s
+        order: start-first
+        failure_action: rollback
+      rollback_config:
+        parallelism: 1
+        delay: 10s
+      resources:
+        limits:
+          memory: 128M
+        reservations:
+          memory: 64M
+
+  proxy:
+    image: ${DOCKERHUB_USERNAME:-localhost:5000}/weather-proxy:latest
+    ports:
+      - target: 80
+        published: 80
+        protocol: tcp
+        mode: ingress
+    networks:
+      - monitornet
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:80/ || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+    deploy:
+      replicas: 2
+      restart_policy:
+        condition: on-failure
+        delay: 5s
+        max_attempts: 5
+        window: 60s
+      update_config:
+        parallelism: 1
+        delay: 15s
+        order: start-first
+        failure_action: rollback
+      rollback_config:
+        parallelism: 1
+        delay: 10s
+      resources:
+        limits:
+          memory: 128M
+        reservations:
+          memory: 64M
+
+  alert-service:
+    image: ${DOCKERHUB_USERNAME:-localhost:5000}/weather-alert-service:latest
+    environment:
+      DB_HOST: postgres
+      DB_PORT: "5432"
+      DB_NAME: weatherdb
+      DB_USER: weatheruser
+      DB_PASS_FILE: /run/secrets/db_password
+      ALERT_INTERVAL: "120"
+      TEMP_HIGH: "35"
+      TEMP_LOW: "-30"
+      WIND_MAX: "20"
+    secrets:
+      - db_password
+    networks:
+      - monitornet
+    deploy:
+      replicas: 1
+      restart_policy:
+        condition: on-failure
+        delay: 10s
+        max_attempts: 5
+        window: 60s
+      update_config:
+        parallelism: 1
+        delay: 10s
+        order: stop-first
+      rollback_config:
+        parallelism: 1
+        delay: 10s
+      resources:
+        limits:
+          memory: 256M
+        reservations:
+          memory: 128M
+
+secrets:
+  db_password:
+    external: true
+
+configs:
+  db_init:
+    file: ./db/init.sql
+
+volumes:
+  pgdata:
+    driver: local
+
+networks:
+  monitornet:
+    driver: overlay
+    attachable: true

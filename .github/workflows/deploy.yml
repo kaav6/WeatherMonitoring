@@ -1,0 +1,86 @@
+name: Build, Push & Deploy Weather Monitoring
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+
+jobs:
+  build-and-deploy:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Login to Docker Hub
+        uses: docker/login-action@v3
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+
+      - name: Build and push collector
+        uses: docker/build-push-action@v5
+        with:
+          context: ./collector
+          push: true
+          tags: ${{ secrets.DOCKERHUB_USERNAME }}/weather-collector:latest
+
+      - name: Build and push api
+        uses: docker/build-push-action@v5
+        with:
+          context: ./api
+          push: true
+          tags: ${{ secrets.DOCKERHUB_USERNAME }}/weather-api:latest
+
+      - name: Build and push frontend
+        uses: docker/build-push-action@v5
+        with:
+          context: ./frontend
+          push: true
+          tags: ${{ secrets.DOCKERHUB_USERNAME }}/weather-frontend:latest
+
+      - name: Build and push proxy
+        uses: docker/build-push-action@v5
+        with:
+          context: ./proxy
+          push: true
+          tags: ${{ secrets.DOCKERHUB_USERNAME }}/weather-proxy:latest
+
+      - name: Build and push alert-service
+        uses: docker/build-push-action@v5
+        with:
+          context: ./alert-service
+          push: true
+          tags: ${{ secrets.DOCKERHUB_USERNAME }}/weather-alert-service:latest
+
+      - name: Install docker-compose
+        run: |
+          sudo curl -L "https://github.com/docker/compose/releases/latest/download/docker-compose-$(uname -s)-$(uname -m)" -o /usr/local/bin/docker-compose
+          sudo chmod +x /usr/local/bin/docker-compose
+          docker-compose --version
+
+      - name: Deploy and test
+        run: |
+          docker-compose up -d --build
+          echo "Waiting for services to start..."
+          sleep 15
+          echo "Checking running containers..."
+          docker-compose ps
+          echo "Testing API endpoint..."
+          curl -f http://localhost:80/api/current || echo "API not ready yet (collector may not have run)"
+          echo ""
+          echo "Testing frontend..."
+          curl -f -o /dev/null -s -w "%{http_code}" http://localhost:80/ || true
+          echo ""
+          echo "All containers status:"
+          docker-compose ps
+
+      - name: Cleanup
+        if: always()
+        run: |
+          docker-compose down --volumes

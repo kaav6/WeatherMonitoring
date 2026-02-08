@@ -1,0 +1,46 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Мониторинг погоды</title>
+    <link rel="stylesheet" href="/css/style.css">
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+</head>
+<body>
+    <header>
+        <h1>Мониторинг погоды</h1>
+        <p class="subtitle">Данные обновляются каждые 30 секунд</p>
+        <p id="last-update" class="last-update"></p>
+    </header>
+
+    <main>
+        <section id="weather-cards" class="cards-container">
+            <p class="loading">Загрузка данных...</p>
+        </section>
+
+        <section class="chart-section">
+            <h2>История температуры</h2>
+            <div class="chart-controls">
+                <label for="city-select">Город:</label>
+                <select id="city-select">
+                    <option value="Moscow">Москва</option>
+                    <option value="Saint Petersburg">Санкт-Петербург</option>
+                    <option value="Novosibirsk">Новосибирск</option>
+                    <option value="Yekaterinburg">Екатеринбург</option>
+                    <option value="Kazan">Казань</option>
+                </select>
+            </div>
+            <div class="chart-wrapper">
+                <canvas id="temp-chart"></canvas>
+            </div>
+        </section>
+    </main>
+
+    <footer>
+        <p>Distributed Weather Monitoring System &copy; 2025</p>
+    </footer>
+
+    <script src="/js/app.js"></script>
+</body>
+</html>

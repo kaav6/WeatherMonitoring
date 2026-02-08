@@ -1,0 +1,109 @@
+version: '3.8'
+
+services:
+  postgres:
+    image: postgres:15-alpine
+    environment:
+      POSTGRES_DB: weatherdb
+      POSTGRES_USER: weatheruser
+      POSTGRES_PASSWORD: weatherpass
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./db/init.sql:/docker-entrypoint-initdb.d/init.sql
+    networks:
+      - monitornet
+    deploy:
+      replicas: 1
+      restart_policy:
+        condition: on-failure
+
+  collector:
+    build: ./collector
+    image: localhost:5000/collector:latest
+    environment:
+      DB_HOST: postgres
+      DB_PORT: "5432"
+      DB_NAME: weatherdb
+      DB_USER: weatheruser
+      DB_PASS: weatherpass
+      COLLECT_INTERVAL: "60"
+    depends_on:
+      - postgres
+    networks:
+      - monitornet
+    deploy:
+      replicas: 1
+      restart_policy:
+        condition: on-failure
+
+  api:
+    build: ./api
+    image: localhost:5000/api:latest
+    environment:
+      DB_HOST: postgres
+      DB_PORT: "5432"
+      DB_NAME: weatherdb
+      DB_USER: weatheruser
+      DB_PASS: weatherpass
+    depends_on:
+      - postgres
+    networks:
+      - monitornet
+    deploy:
+      replicas: 1
+      restart_policy:
+        condition: on-failure
+
+  frontend:
+    build: ./frontend
+    image: localhost:5000/frontend:latest
+    networks:
+      - monitornet
+    deploy:
+      replicas: 1
+      restart_policy:
+        condition: on-failure
+
+  proxy:
+    build: ./proxy
+    image: localhost:5000/proxy:latest
+    ports:
+      - "0.0.0.0:80:80"
+    depends_on:
+      - frontend
+      - api
+    networks:
+      - monitornet
+    deploy:
+      replicas: 1
+      restart_policy:
+        condition: on-failure
+
+  alert-service:
+    build: ./alert-service
+    image: localhost:5000/alert-service:latest
+    environment:
+      DB_HOST: postgres
+      DB_PORT: "5432"
+      DB_NAME: weatherdb
+      DB_USER: weatheruser
+      DB_PASS: weatherpass
+      ALERT_INTERVAL: "120"
+      TEMP_HIGH: "35"
+      TEMP_LOW: "-30"
+      WIND_MAX: "20"
+    depends_on:
+      - postgres
+    networks:
+      - monitornet
+    deploy:
+      replicas: 1
+      restart_policy:
+        condition: on-failure
+
+volumes:
+  pgdata:
+
+networks:
+  monitornet:
+    driver: bridge
